@@ -1,4 +1,4 @@
-# Blueprint do Render — define o web service + cron job de atualização.
+# Blueprint do Render — define o web service. A base de dados é o Supabase.
 # 1) Faz push deste repo para o GitHub
 # 2) No Render: New → Blueprint → escolhe o repo → aplica
 services:
@@ -12,9 +12,7 @@ services:
       - key: REFRESH_TOKEN
         generateValue: true
       - key: DATABASE_URL
-        fromDatabase:
-          name: cripto-etfs-db
-          property: connectionString
+        sync: false # o Render pede o valor; é o "Session pooler" do Supabase (ver README_backend.md)
       - key: PYTHON_VERSION
         value: 3.11.9
 
@@ -38,9 +36,3 @@ services:
   #         envVarKey: RENDER_EXTERNAL_URL
   #     - key: REFRESH_TOKEN
   #       sync: false
-
-databases:
-  - name: cripto-etfs-db
-    plan: free
-    databaseName: cripto_etfs
-    user: cripto

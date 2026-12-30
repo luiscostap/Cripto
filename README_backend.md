@@ -2,7 +2,7 @@
 
 Este backend serve as cotas (NAV) dos fundos **Caixa Seleção Global Arrojado** e
 **Caixa Ações Líderes Globais**, fazendo scraping ao investing.com e guardando o
-histórico numa base de dados Postgres. O dashboard HTML passa a pedir os dados a
+histórico numa base de dados Postgres (Supabase). O dashboard HTML passa a pedir os dados a
 este serviço, deixando de precisar do `.bat` e da importação manual.
 
 ## Ficheiros
@@ -11,7 +11,7 @@ este serviço, deixando de precisar do `.bat` e da importação manual.
 |---|---|
 | `backend_app.py` | A aplicação Flask (rotas `/`, `/<fundo>/nav`, `/<fundo>/history`, `/refresh`, `/debug/<fundo>`) |
 | `requirements.txt` | Dependências Python |
-| `render.yaml` | Blueprint do Render (web service + Postgres; cron pago comentado) |
+| `render.yaml` | Blueprint do Render (web service; cron pago comentado) |
 | `README_backend.md` | Este guia |
 
 ## Endpoints
@@ -33,9 +33,8 @@ GET  /debug/<fundo>             diagnóstico do scraping (útil se um fundo falh
    privado) e faz upload de `backend_app.py`, `requirements.txt` e `render.yaml`.
 2. No [Render](https://render.com), entra e escolhe **New → Blueprint**.
 3. Liga a tua conta GitHub e seleciona o repositório. O Render lê o `render.yaml` e
-   propõe criar:
-   - o **web service** `cripto-etfs-nav` (plano free),
-   - a **base de dados** `cripto-etfs-db` (Postgres free).
+   propõe criar o **web service** `cripto-etfs-nav` (plano free) e pede o valor de
+   `DATABASE_URL` (ver "Base de dados").
 
    O cron job do Render está comentado no `render.yaml` (é pago). Ver "Atualização automática".
 4. Clica **Apply**. Espera o primeiro build (2-4 min). No fim terás um URL do tipo
@@ -44,10 +43,25 @@ GET  /debug/<fundo>             diagnóstico do scraping (útil se um fundo falh
 6. Testa os fundos: `https://cripto-etfs-nav.onrender.com/caixa-arrojado/history`
 
 ### Variáveis de ambiente
+O `render.yaml` gera um `REFRESH_TOKEN` aleatório. Para o consultares: no dashboard do
+Render → o serviço → separador **Environment**. Vais precisar dele para o `/refresh`.
 
-O `render.yaml` já cria a `DATABASE_URL` (ligada ao Postgres) e gera um `REFRESH_TOKEN`
-aleatório. Para o consultares: no dashboard do Render → o serviço → separador
-**Environment**. Guarda o token, vais precisar dele para o `/refresh`.
+## Base de dados (Supabase)
+Usa o projeto Supabase `caderno-digital`, isolado do resto:
+
+- esquema `cripto` (tabela `cripto.nav_history`), não exposto na API pública;
+- utilizador `cripto_nav`, dono só desse esquema. **Nunca** pôr a palavra-passe `postgres` no Render.
+
+Passos (uma vez):
+
+1. No SQL Editor do Supabase: `alter role cripto_nav password 'A_TUA_PALAVRA_PASSE';`
+   (usa só letras e números, para não ter de codificar no endereço).
+2. Em **Connect → Session pooler**, copia o endereço. Troca o utilizador `postgres.<ref>`
+   por `cripto_nav.<ref>` e põe a palavra-passe do passo 1. A ligação direta é só IPv6.
+3. Cola o endereço em `DATABASE_URL` no Render.
+4. Abre o URL do serviço: tem de mostrar `"storage":"postgres"`.
+
+O Supabase gratuito pausa projetos sem atividade; o cron abaixo evita isso.
 
 ## Atualização automática — importante
 

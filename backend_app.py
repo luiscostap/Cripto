@@ -78,7 +78,7 @@ def _get_pg():
     except Exception:
         log.warning("DATABASE_URL definido mas psycopg2 não instalado — a usar ficheiro local.")
         return None
-    if _pg is not None:
+    if _pg is not None and not _pg.closed:  # ligação caída: liga de novo
         return _pg
     try:
         conn = psycopg2.connect(DATABASE_URL, sslmode=os.environ.get("PGSSLMODE", "require"))
