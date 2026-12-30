@@ -18,24 +18,26 @@ services:
       - key: PYTHON_VERSION
         value: 3.11.9
 
-  # Cron: atualiza os NAVs uma vez por dia útil na janela 9h-18h Lisboa.
-  # O plano free do Render só corre crons pagos; alternativa gratuita:
-  # usar https://cron-job.org a apontar para /refresh?token=...
-  - type: cron
-    name: cripto-etfs-nav-refresh
-    runtime: python
-    plan: starter   # crons são pagos no Render; ver nota acima
-    schedule: "0 10,17 * * 1-5"
-    buildCommand: pip install requests curl_cffi
-    startCommand: python -c "import os,requests;u=os.environ['SERVICE_URL']+'/refresh?token='+os.environ['REFRESH_TOKEN'];print(requests.get(u,timeout=90).text)"
-    envVars:
-      - key: SERVICE_URL
-        fromService:
-          name: cripto-etfs-nav
-          type: web
-          envVarKey: RENDER_EXTERNAL_URL
-      - key: REFRESH_TOKEN
-        sync: false
+  # ATUALIZAÇÃO AUTOMÁTICA: feita de graça pelo cron-job.org (ver README_backend.md).
+  # Aponta um cron-job.org para https://o-teu-url/refresh?token=O_TEU_TOKEN
+  # em dias úteis (ex.: 10h e 17h). Não há cron pago neste Blueprint.
+  # Se preferires o cron do Render (pago, ~7 USD/mês), descomenta o bloco abaixo:
+
+  # - type: cron
+  #   name: cripto-etfs-nav-refresh
+  #   runtime: python
+  #   plan: starter
+  #   schedule: "0 10,17 * * 1-5"
+  #   buildCommand: pip install requests
+  #   startCommand: python -c "import os,requests;u=os.environ['SERVICE_URL']+'/refresh?token='+os.environ['REFRESH_TOKEN'];print(requests.get(u,timeout=90).text)"
+  #   envVars:
+  #     - key: SERVICE_URL
+  #       fromService:
+  #         name: cripto-etfs-nav
+  #         type: web
+  #         envVarKey: RENDER_EXTERNAL_URL
+  #     - key: REFRESH_TOKEN
+  #       sync: false
 
 databases:
   - name: cripto-etfs-db

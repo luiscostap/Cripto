@@ -11,7 +11,7 @@ este serviço, deixando de precisar do `.bat` e da importação manual.
 |---|---|
 | `backend_app.py` | A aplicação Flask (rotas `/`, `/<fundo>/nav`, `/<fundo>/history`, `/refresh`, `/debug/<fundo>`) |
 | `requirements.txt` | Dependências Python |
-| `render.yaml` | Blueprint do Render (web service + Postgres + cron) |
+| `render.yaml` | Blueprint do Render (web service + Postgres; cron pago comentado) |
 | `README_backend.md` | Este guia |
 
 ## Endpoints
@@ -35,8 +35,9 @@ GET  /debug/<fundo>             diagnóstico do scraping (útil se um fundo falh
 3. Liga a tua conta GitHub e seleciona o repositório. O Render lê o `render.yaml` e
    propõe criar:
    - o **web service** `cripto-etfs-nav` (plano free),
-   - a **base de dados** `cripto-etfs-db` (Postgres free),
-   - o **cron job** de atualização.
+   - a **base de dados** `cripto-etfs-db` (Postgres free).
+
+   O cron job do Render está comentado no `render.yaml` (é pago). Ver "Atualização automática".
 4. Clica **Apply**. Espera o primeiro build (2-4 min). No fim terás um URL do tipo
    `https://cripto-etfs-nav.onrender.com`.
 5. Abre esse URL no browser — deves ver `{"status":"ok",...}`.
@@ -60,14 +61,15 @@ tudo a custo zero, tens duas opções gratuitas:
 3. Agenda para dias úteis, por exemplo às **10:00** e às **17:00** (fuso Europe/Lisbon).
    O investing.com publica as cotas uma vez por dia, por isso 1-2 execuções chegam.
 
-**Opção B — sem cron:** abre tu o URL `/refresh?token=...` uma vez por dia, ou deixa o
-dashboard chamar `/refresh` sozinho ao carregar (já está preparado para isso).
+**Opção B — sem cron:** abre tu o URL `/refresh?token=...` uma vez por dia. O dashboard
+não chama `/refresh` (só pede `/<fundo>/history`), por isso sem cron nem chamada manual
+as cotas ficam paradas.
 
 ## Limitação do plano free do Render
 
 O web service free **adormece após ~15 min sem tráfego**; o primeiro pedido a seguir
-demora ~30-60 s (cold start). O cron-job.org a chamar o serviço de hora a hora também
-serve para o manter acordado.
+demora ~30-60 s (cold start). Para o manter acordado, cria no cron-job.org um segundo
+cron job para `https://cripto-etfs-nav.onrender.com/` a cada 10 min (de hora a hora não chega).
 
 ## Como o scraping funciona (e como resolver se falhar)
 
