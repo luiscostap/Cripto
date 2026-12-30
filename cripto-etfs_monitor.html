@@ -428,7 +428,7 @@ function renderFunds(){
         <input type="number" step="0.0001" min="0" id="in-${f.key}" placeholder="Valor da cota hoje (€)">
         <button class="btn" onclick="addNav('${f.key}')">Gravar</button>
       </div>
-      <div class="hint">Introduz o valor da cota 1× por dia. Guardado no navegador. <code>Caixa Ações Líderes Globais: NAV da carteira 2.636.741.619 € (19-11-2026)</code> — o valor unitário da cota está no teu homebanking/CGD.</div>
+      <div class="hint">Introduz o valor da cota 1× por dia. Guardado no navegador. ${f.key==="caixa-lideres"?"<code>NAV da carteira 2.636.741.619 € (19-11-2026)</code> — o":"O"} valor unitário da cota está no teu homebanking/CGD.</div>
     </div>`;
   }).join("");
   window._fundAlerts=alerts;
@@ -481,10 +481,10 @@ async function refreshMarket(){
     grid.innerHTML=`
       <div class="card" style="--bar:var(--accent)">
         <div class="asset-name">Mercado global cripto</div>
-        <div class="price">€ ${(g.total_market_cap.eur/1e12).toFixed(2)} B</div>
+        <div class="price">€ ${(g.total_market_cap.eur/1e12).toFixed(2)} biliões</div>
         <span class="chg ${mcapPct>0?'up':(mcapPct<0?'down':'flat')}">${t.arrow} ${fmtPct(mcapPct)} <span style="opacity:.7;font-weight:500">24h</span></span>
         <div class="trend-row">
-          <span>Volume 24h</span><b>€ ${(g.total_volume.eur/1e9).toFixed(1)} B</b>
+          <span>Volume 24h</span><b>€ ${(g.total_volume.eur/1e9).toFixed(1)} mil M</b>
         </div>
         <div class="trend-row" style="border-top:none">
           <span class="badge ${t.cls}">${t.arrow} ${t.label}</span>
