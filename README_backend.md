@@ -1,7 +1,7 @@
 # Backend alojado — NAVs dos fundos Caixa
 
 Este backend serve as cotas (NAV) dos fundos **Caixa Seleção Global Arrojado** e
-**Caixa Ações Líderes Globais**, fazendo scraping ao investing.com e guardando o
+**Caixa Ações Líderes Globais**, obtendo-as do Yahoo Finance e guardando o
 histórico numa base de dados Postgres (Supabase). O dashboard HTML passa a pedir os dados a
 este serviço, deixando de precisar do `.bat` e da importação manual.
 
@@ -24,7 +24,7 @@ GET  /caixa-arrojado/history    {"history":[{"date":...,"nav":...}, ...]}
 GET  /caixa-lideres/nav
 GET  /caixa-lideres/history
 GET  /refresh?token=SEGREDO     força atualização de todos os fundos
-GET  /debug/<fundo>             diagnóstico do scraping (útil se um fundo falhar)
+GET  /debug/<fundo>             diagnóstico dos dados (útil se um fundo falhar)
 ```
 
 ## Deploy no Render (passo a passo)
@@ -73,7 +73,7 @@ tudo a custo zero, tens duas opções gratuitas:
 2. Cria um cron job com URL:
    `https://cripto-etfs-nav.onrender.com/refresh?token=O_TEU_TOKEN`
 3. Agenda para dias úteis, por exemplo às **10:00** e às **17:00** (fuso Europe/Lisbon).
-   O investing.com publica as cotas uma vez por dia, por isso 1-2 execuções chegam.
+   As cotas saem uma vez por dia, por isso 1-2 execuções chegam.
 
 **Opção B — sem cron:** abre tu o URL `/refresh?token=...` uma vez por dia. O dashboard
 não chama `/refresh` (só pede `/<fundo>/history`), por isso sem cron nem chamada manual
@@ -85,24 +85,12 @@ O web service free **adormece após ~15 min sem tráfego**; o primeiro pedido a 
 demora ~30-60 s (cold start). Para o manter acordado, cria no cron-job.org um segundo
 cron job para `https://cripto-etfs-nav.onrender.com/` a cada 10 min (de hora a hora não chega).
 
-## Como o scraping funciona (e como resolver se falhar)
+## De onde vêm as cotas
 
-O backend usa o endpoint JSON interno do investing.com:
-
-```
-https://api.investing.com/api/financialdata/historical/<pair_id>?...
-```
-
-com `curl_cffi` a imitar o TLS de um Chrome real (aumenta muito a taxa de sucesso contra
-o anti-bot). O `pair_id` de cada fundo está no topo do `backend_app.py` em `FUNDS`.
-
-**Se um fundo parar de devolver dados**, o investing.com pode ter mudado o ID do
-instrumento. Para descobrir o novo:
-1. Abre a página do fundo no investing.com.
-2. Vê o URL / o código-fonte à procura do `pairId`.
-3. Substitui no dicionário `FUNDS` e faz novo deploy.
-
-O endpoint `/debug/<fundo>` mostra o que o scraping devolveu e ajuda a diagnosticar.
+Do endpoint JSON (não oficial) de gráficos do Yahoo Finance, com `curl_cffi`. Os símbolos
+estão em `FUNDS`, no `backend_app.py`: `0P00000SZ7.F` (Arrojado) e `0P0000ZFDE.F` (Líderes).
+Como não é uma API oficial, pode mudar ou bloquear sem aviso; `/debug/<fundo>` mostra o
+que se passa. Se falhar, o dashboard mantém o histórico que já tem.
 
 ## Desenvolvimento local
 

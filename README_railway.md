@@ -52,6 +52,6 @@ Tal como no Render, o Railway não corre um cron free por defeito. Usa o
 - O Railway tem um plano de teste gratuito com créditos iniciais; depois disso é
   pay-as-you-go (barato para este serviço pequeno). Confirma os limites atuais no site.
 - Se um fundo parar de devolver dados, abre `SEU_URL/debug/<fundo>` e ajusta o
-  `pair_id` no dicionário `FUNDS` do `backend_app.py`.
+  `symbol` no dicionário `FUNDS` do `backend_app.py`.
 - O serviço expõe a porta via `$PORT`, que o Railway injeta automaticamente — está já
   tratado no `Dockerfile`.

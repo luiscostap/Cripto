@@ -1,5 +1,5 @@
 """
-Cripto-ETFs backend — serve NAVs históricos dos fundos Caixa a partir do investing.com.
+Cripto-ETFs backend — serve NAVs históricos dos fundos Caixa a partir do Yahoo Finance.
 
 Endpoints:
   GET /                      -> health check
@@ -8,26 +8,17 @@ Endpoints:
   GET /<fund_key>/history    -> histórico completo (JSON, array de {date, nav})
   GET /refresh               -> força atualização de todos os fundos (protegido por token)
 
-O backend faz scraping ao investing.com usando o endpoint JSON interno com fallback
-para parsing de HTML. As cotas são guardadas em Postgres (via DATABASE_URL) ou,
+O backend usa o endpoint JSON (não oficial) de gráficos do Yahoo Finance. As cotas são guardadas em Postgres (via DATABASE_URL) ou,
 se não existir, num cache em memória + ficheiro local (útil para desenvolvimento).
 """
 
 import os
 import json
-import re
 import time
 import logging
 from datetime import datetime, timedelta
 
-import requests
-
-try:
-    from curl_cffi import requests as cffi_requests  # melhor TLS fingerprint
-    _HAS_CFFI = True
-except Exception:  # pragma: no cover
-    cffi_requests = None
-    _HAS_CFFI = False
+from curl_cffi import requests  # TLS de um Chrome real; sem isto o Yahoo recusa
 
 from flask import Flask, jsonify, request, abort
 from flask_cors import CORS
@@ -41,19 +32,16 @@ CORS(app)  # o dashboard corre no browser (ficheiro local ou outro domínio)
 # ---------------------------------------------------------------------------
 # Configuração dos fundos
 # ---------------------------------------------------------------------------
-# `pair_id` é o ID interno do instrumento no investing.com.
-# Estes IDs podem mudar; se um fundo parar de funcionar, corre /debug/<fund_key>
-# para inspecionar e ajusta aqui.
+# `symbol` é o código do fundo no Yahoo Finance.
+# Se um fundo parar de funcionar, corre /debug/<fund_key>.
 FUNDS = {
     "caixa-arrojado": {
         "name": "Caixa Seleção Global Arrojado",
-        "pair_id": "1189286",
-        "seed": {"date": "2026-11-19", "nav": 7149.0},
+        "symbol": "0P00000SZ7.F",
     },
     "caixa-lideres": {
         "name": "Caixa Ações Líderes Globais",
-        "pair_id": "1189287",
-        "seed": {"date": "2026-11-19", "nav": 16960.0},
+        "symbol": "0P0000ZFDE.F",
     },
 }
 
@@ -168,135 +156,42 @@ def get_history(fund_key: str) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Scraping do investing.com
+# Yahoo Finance
 # ---------------------------------------------------------------------------
-BROWSER_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "pt-PT,pt;q=0.9,en;q=0.8",
-    "Referer": "https://www.investing.com/",
-}
-
-
-def _http_get_json(url: str, params: dict = None):
-    """GET com curl_cffi se disponível (melhor sucesso), senão requests."""
-    headers = dict(BROWSER_HEADERS)
-    if _HAS_CFFI:
-        r = cffi_requests.get(url, params=params, headers=headers, impersonate="chrome124", timeout=25)
-    else:
-        r = requests.get(url, params=params, headers=headers, timeout=25)
+def _yahoo_chart(symbol: str, period: str) -> dict:
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+    r = requests.get(url, params={"range": period, "interval": "1d"}, impersonate="chrome124", timeout=25)
     r.raise_for_status()
-    return r.json()
+    return r.json()["chart"]["result"][0]
 
 
-def _http_get_text(url: str):
-    headers = dict(BROWSER_HEADERS)
-    headers["Accept"] = "text/html,application/xhtml+xml"
-    if _HAS_CFFI:
-        r = cffi_requests.get(url, headers=headers, impersonate="chrome124", timeout=25)
-    else:
-        r = requests.get(url, headers=headers, timeout=25)
-    r.raise_for_status()
-    return r.text
-
-
-def fetch_history_investing(pair_id: str) -> list:
-    """
-    Tenta obter o histórico via endpoint JSON interno.
-    Devolve lista de {date, nav}. Lança exceção se falhar tudo.
-    """
-    url = f"https://api.investing.com/api/financialdata/historical/{pair_id}"
-    params = {
-        "start-date": (datetime.utcnow() - timedelta(days=400)).strftime("%Y-%m-%d"),
-        "end-date": datetime.utcnow().strftime("%Y-%m-%d"),
-        "time-frame": "Daily",
-        "add-missing-rows": "false",
-    }
-    js = _http_get_json(url, params=params)
-    points = []
-
-    # Formato varia; tentamos algumas formas conhecidas.
-    data = js.get("data") if isinstance(js, dict) else None
-    if isinstance(data, list):
-        for row in data:
-            d = row.get("rowDate") or row.get("date") or row.get("rowDateTimestamp")
-            last = row.get("last_close") or row.get("lastClose") or row.get("close")
-            if d is None or last is None:
-                continue
-            points.append({"date": _norm_date(d), "nav": _parse_num(last)})
-    elif isinstance(js, dict) and "historical" in js:
-        for row in js["historical"]:
-            points.append({"date": _norm_date(row.get("date")), "nav": _parse_num(row.get("price"))})
-
-    points = [p for p in points if p["date"] and p["nav"] is not None]
+def fetch_history(symbol: str) -> list:
+    """Devolve lista de {date, nav} dos últimos 2 anos. Lança exceção se falhar."""
+    res = _yahoo_chart(symbol, "2y")
+    closes = res["indicators"]["quote"][0].get("close", [])
+    points = [
+        {"date": datetime.utcfromtimestamp(t).strftime("%Y-%m-%d"), "nav": round(c, 4)}
+        for t, c in zip(res.get("timestamp", []), closes)
+        if c
+    ]
     if not points:
-        raise RuntimeError("JSON do investing.com sem pontos reconhecíveis")
+        raise RuntimeError("Yahoo Finance sem pontos")
     return points
-
-
-def _norm_date(d) -> str:
-    """Aceita timestamp (int/float) ou string e devolve 'YYYY-MM-DD'."""
-    try:
-        if isinstance(d, (int, float)):
-            return datetime.utcfromtimestamp(d).strftime("%Y-%m-%d")
-        s = str(d).strip()
-        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%Y/%m/%d", "%b %d, %Y"):
-            try:
-                return datetime.strptime(s[:20], fmt).strftime("%Y-%m-%d")
-            except Exception:
-                continue
-        m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
-        if m:
-            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
-    except Exception:
-        pass
-    return None
-
-
-def _parse_num(v):
-    if v is None:
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = str(v).strip().replace("€", "").replace("%", "").replace(" ", "")
-    # 1.234,56 -> 1234.56 ; 7,149 -> 7.149 ou 7149 (depende); heurística
-    if "," in s and "." in s:
-        if s.rfind(",") > s.rfind("."):
-            s = s.replace(".", "").replace(",", ".")
-        else:
-            s = s.replace(",", "")
-    elif "," in s:
-        s = s.replace(",", ".")
-    try:
-        return float(s)
-    except Exception:
-        return None
 
 
 def refresh_fund(fund_key: str) -> dict:
     cfg = FUNDS[fund_key]
     result = {"fund": fund_key, "ok": False, "added": 0}
     try:
-        points = fetch_history_investing(cfg["pair_id"])
+        points = fetch_history(cfg["symbol"])
         upsert_points(fund_key, points)
-        result.update(ok=True, added=len(points), source="json")
+        result.update(ok=True, added=len(points), source="yahoo")
         log.info("[%s] atualizado: %d pontos", fund_key, len(points))
         return result
     except Exception as e:
-        log.warning("[%s] JSON falhou: %s", fund_key, e)
-
-    # fallback: garantir que existe pelo menos o seed
-    hist = get_history(fund_key)
-    if not hist:
-        seed = cfg.get("seed")
-        if seed:
-            upsert_points(fund_key, [seed])
-            result.update(ok=True, added=1, source="seed")
-            return result
-    result["error"] = "não foi possível obter dados e não há seed/histórico"
+        log.warning("[%s] Yahoo falhou: %s", fund_key, e)
+        # sem valores inventados: o dashboard fica com o histórico que já tem
+        result["error"] = "não foi possível obter dados"
     return result
 
 
@@ -311,7 +206,6 @@ def health():
         "time": datetime.utcnow().isoformat() + "Z",
         "funds": list(FUNDS.keys()),
         "storage": "postgres" if _get_pg() else "local-file",
-        "cffi": _HAS_CFFI,
     })
 
 
@@ -372,22 +266,14 @@ def refresh():
 
 @app.route("/debug/<fund_key>")
 def debug(fund_key):
-    """Ajuda a diagnosticar o scraping de um fundo."""
+    """Ajuda a diagnosticar a obtenção de dados de um fundo."""
     _check_fund(fund_key)
-    out = {"fund": fund_key, "pair_id": FUNDS[fund_key]["pair_id"], "attempts": []}
+    out = {"fund": fund_key, "symbol": FUNDS[fund_key]["symbol"]}
     try:
-        url = f"https://api.investing.com/api/financialdata/historical/{FUNDS[fund_key]['pair_id']}"
-        params = {
-            "start-date": (datetime.utcnow() - timedelta(days=40)).strftime("%Y-%m-%d"),
-            "end-date": datetime.utcnow().strftime("%Y-%m-%d"),
-            "time-frame": "Daily",
-            "add-missing-rows": "false",
-        }
-        js = _http_get_json(url, params=params)
-        out["attempts"].append({"method": "json", "ok": True, "keys": list(js.keys()) if isinstance(js, dict) else type(js).__name__})
-        out["sample"] = (js.get("data") or [])[:3] if isinstance(js, dict) else str(js)[:300]
+        points = fetch_history(FUNDS[fund_key]["symbol"])
+        out.update(ok=True, points=len(points), sample=points[-3:])
     except Exception as e:
-        out["attempts"].append({"method": "json", "ok": False, "error": str(e)})
+        out.update(ok=False, error=str(e))
     return jsonify(out)
 
 
